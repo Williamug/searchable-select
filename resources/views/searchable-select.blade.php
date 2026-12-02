@@ -42,7 +42,19 @@
 @endphp
 
 @once
-<style>[x-cloak] { display: none !important; }</style>
+<style>
+[x-cloak] {
+    display: none !important;
+}
+.searchable-select-dropdown {
+    padding: 0;
+    color: inherit;
+}
+
+.searchable-select-dropdown:popover-open {
+    display: block;
+}
+</style>
 <script>
 (function () {
     if (window.__searchableSelectRegistered) return;
@@ -66,8 +78,10 @@
             dropdownY: 0,
             dropdownBottom: 0,
             dropdownWidth: 0,
+            dropdownMaxHeight: 304,
             dropdownOpenUpward: false,
 
+            _onOutsideClick: null,
             _onNavigating: null,
             _onNavigated: null,
             _onScroll: null,
@@ -130,6 +144,22 @@
                 // after hydration and entity-encoded JSON can parse incorrectly.
                 this._refreshOptions();
 
+
+                this._onOutsideClick = (event) => {
+                    if (!this.isOpen) return;
+
+                    if (
+                        !this.$el.contains(event.target)
+                    ) {
+                        this.close();
+                    }
+                };
+
+                document.addEventListener(
+                    'pointerdown',
+                    this._onOutsideClick
+                );
+
                 document.addEventListener('livewire:navigating', this._onNavigating);
                 document.addEventListener('livewire:navigated',  this._onNavigated);
                 document.addEventListener('livewire:morphed',    this._refreshOptions);
@@ -143,6 +173,11 @@
                 document.removeEventListener('livewire:morphed',    this._refreshOptions);
                 window.removeEventListener('scroll', this._onScroll, true);
                 window.removeEventListener('resize', this._onResize);
+
+                document.removeEventListener(
+                    'pointerdown',
+                    this._onOutsideClick
+                );
             },
 
             // Compute fixed-position coordinates from the trigger's bounding rect.
@@ -150,14 +185,41 @@
             updatePosition() {
                 const trigger = this.$refs.trigger;
                 if (!trigger) return;
+
                 const rect = trigger.getBoundingClientRect();
-                const spaceBelow = window.innerHeight - rect.bottom;
-                const maxH = 304; // matches max-h-76 below (~19 rem)
-                this.dropdownOpenUpward = spaceBelow < maxH && rect.top > spaceBelow;
-                this.dropdownX      = rect.left;
-                this.dropdownY      = rect.bottom + 4;
-                this.dropdownBottom = window.innerHeight - rect.top + 4;
-                this.dropdownWidth  = rect.width;
+
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
+                const gap = 4;
+                const margin = 8;
+
+                const spaceBelow = viewportHeight - rect.bottom - margin;
+                const spaceAbove = rect.top - margin;
+
+                this.dropdownOpenUpward =
+                    spaceBelow < 200 && spaceAbove > spaceBelow;
+
+                this.dropdownWidth = Math.min(
+                    rect.width,
+                    viewportWidth - margin * 2
+                );
+
+                this.dropdownX = Math.max(
+                    margin,
+                    Math.min(rect.left, viewportWidth - this.dropdownWidth - margin)
+                );
+
+                this.dropdownMaxHeight = Math.max(
+                    100,
+                    Math.min(
+                        304,
+                        this.dropdownOpenUpward ? spaceAbove - gap : spaceBelow - gap
+                    )
+                );
+
+                this.dropdownY = rect.bottom + gap;
+
+                this.dropdownBottom = viewportHeight - rect.top + gap;
             },
 
             get flatOptions() {
@@ -192,17 +254,39 @@
 
             open() {
                 if (this.disabled || this.isOpen) return;
-                this.updatePosition();
+
                 this.isOpen = true;
                 this.highlightedIndex = -1;
-                this.$nextTick(() => this.$refs.searchInput?.focus());
+
+                this.$nextTick(() => {
+                    const dropdown = this.$refs.dropdown;
+
+                    if (!dropdown) return;
+
+                    if (!dropdown.matches(':popover-open')) {
+                        dropdown.showPopover();
+                    }
+
+                    this.updatePosition();
+
+                    this.$nextTick(() => {
+                        this.$refs.searchInput?.focus();
+                    });
+                });
             },
 
             close() {
                 if (!this.isOpen) return;
+
                 this.isOpen = false;
                 this.search = '';
                 this.highlightedIndex = -1;
+
+                const dropdown = this.$refs.dropdown;
+
+                if (dropdown?.matches(':popover-open')) {
+                    dropdown.hidePopover();
+                }
             },
 
             toggle() {
@@ -386,30 +470,25 @@
         </div>
     </div>
 
-    {{-- Backdrop: closes dropdown on outside click, immune to Livewire morphing --}}
-    <div x-show="isOpen" x-cloak class="fixed inset-0 z-[9998]" @click="close()" style="background: transparent;"></div>
 
-    {{-- Dropdown panel teleported to <body> so it is never clipped by a parent
-         stacking context, overflow:hidden, or transform on an ancestor element. --}}
-    <template x-teleport="body">
     <div
-        x-show="isOpen"
-        x-cloak
-        x-transition:enter="transition ease-out duration-100"
-        x-transition:enter-start="opacity-0 scale-95"
-        x-transition:enter-end="opacity-100 scale-100"
-        x-transition:leave="transition ease-in duration-75"
-        x-transition:leave-start="opacity-100 scale-100"
-        x-transition:leave-end="opacity-0 scale-95"
+        x-ref="dropdown"
+        popover="manual"
+        class="searchable-select-dropdown
+               bg-white dark:bg-zinc-800
+               border border-gray-300 dark:border-gray-600
+               rounded-lg shadow-lg overflow-hidden"
         :style="{
             position: 'fixed',
-            left:   dropdownX + 'px',
-            width:  dropdownWidth + 'px',
-            top:    dropdownOpenUpward ? 'auto' : (dropdownY + 'px'),
-            bottom: dropdownOpenUpward ? (dropdownBottom + 'px') : 'auto',
-            zIndex: 9999,
+            margin: '0',
+            inset: 'auto',
+            left: dropdownX + 'px',
+            width: dropdownWidth + 'px',
+            top: dropdownOpenUpward ? 'auto' : dropdownY + 'px',
+            bottom: dropdownOpenUpward ? dropdownBottom + 'px' : 'auto',
+            maxHeight: dropdownMaxHeight + 'px',
+            zIndex: 9999
         }"
-        class="origin-top bg-white dark:bg-zinc-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg overflow-hidden"
         role="listbox"
         :aria-multiselectable="multiple"
     >
@@ -483,5 +562,4 @@
             @endif
         </div>
     </div>
-    </template>
 </div>
