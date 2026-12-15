@@ -64,6 +64,7 @@ A powerful, feature-rich searchable dropdown component for Laravel Livewire 3 & 
 - **Livewire**: 3.x or 4.x
 - **Alpine.js**: Bundled with Livewire (no separate install needed)
 - **Tailwind CSS**: 3.x or 4.x
+- **Browser**: Requires Popover API support (Chrome 114+, Edge 114+, Firefox 125+, Safari 17+). Older browsers fall back to a regular fixed-position dropdown, which may be clipped inside parents with `overflow: hidden` or a CSS `transform`.
 
 ## Installation
 
